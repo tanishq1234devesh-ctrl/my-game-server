@@ -1,62 +1,58 @@
-const http = require('http'); // Import the 'http' module
-const { WebSocketServer } = require('ws');
+import { WebSocketServer } from 'ws';
+import http from 'http';
+import { v4 as uuidv4 } from 'uuid';
 
-const PORT = process.env.PORT || 10000;
-
-// 1. Create a standard HTTP server
+// 1. Create the HTTP server for health checks
 const server = http.createServer((req, res) => {
-  // This function handles regular HTTP requests
-  if (req.url === '/' && req.method === 'GET') {
-    res.writeHead(200, { 'Content-Type': 'text/plain' });
-    res.end('Health check OK');
-  } else {
-    res.writeHead(404);
-    res.end();
-  }
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('Health check OK');
 });
 
-// 2. Attach the WebSocket server to the HTTP server
+// 2. Create the WebSocket server and attach it to the HTTP server
 const wss = new WebSocketServer({ server });
 
 const players = {};
+const port = process.env.PORT || 10000;
 
 wss.on('connection', (ws) => {
-    const clientId = Math.random().toString(36).substring(2, 15);
-    console.log(`Client ${clientId} connected.`);
-    
-    // Initialize player state
-    players[clientId] = {
-        x: 0, y: 0, z: 0,
-        rotY: 0,
-        color: '#ff0000',
-        model: 'lambo'
-    };
+    const clientId = uuidv4();
+    console.log(`✅ Client ${clientId} connected.`);
 
-    // Send the current state of all other players to the new player
+    // Send the new client their unique ID
+    ws.send(JSON.stringify({ type: 'id', id: clientId }));
+
+    // Send the new client the current state of all other players
     ws.send(JSON.stringify({ type: 'init', players: players }));
 
     ws.on('message', (message) => {
         try {
             const data = JSON.parse(message);
+
+            // When we get an update, store the player's full state
             if (data.type === 'update' && data.data) {
-                players[clientId] = { ...players[clientId], ...data.data };
-                
-                // Broadcast the update to all other clients
+                players[clientId] = data.data; // Includes x, y, z, rotY, color, model, AND name
+
+                // Broadcast this update to all other clients
                 wss.clients.forEach(client => {
                     if (client !== ws && client.readyState === ws.OPEN) {
-                        client.send(JSON.stringify({ type: 'update', id: clientId, data: players[clientId] }));
+                        client.send(JSON.stringify({
+                            type: 'update',
+                            id: clientId,
+                            data: players[clientId]
+                        }));
                     }
                 });
             }
         } catch (error) {
-            console.error(`Failed to parse message from ${clientId}:`, message.toString());
+            console.error(`Error processing message from ${clientId}:`, error);
         }
     });
 
     ws.on('close', () => {
-        console.log(`Client ${clientId} disconnected.`);
+        console.log(`❌ Client ${clientId} disconnected.`);
+        // Remove the player from our state
         delete players[clientId];
-        // Broadcast the disconnect to all other clients
+        // Broadcast the disconnect event to all remaining clients
         wss.clients.forEach(client => {
             if (client.readyState === ws.OPEN) {
                 client.send(JSON.stringify({ type: 'disconnect', id: clientId }));
@@ -64,12 +60,12 @@ wss.on('connection', (ws) => {
         });
     });
 
-    ws.on('error', (error) => {
-        console.error(`WebSocket error for client ${clientId}:`, error);
-    });
+    ws.onerror = (error) => {
+        console.error(`WebSocket error from ${clientId}:`, error);
+    }
 });
 
-// 3. Make the HTTP server listen on the port
-server.listen(PORT, () => {
-    console.log(`✅ Server is running on port ${PORT}`);
+// 3. Start listening
+server.listen(port, () => {
+    console.log(`✅ Server is running on port ${port}`);
 });
