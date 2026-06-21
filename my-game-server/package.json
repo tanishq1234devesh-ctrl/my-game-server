@@ -1,0 +1,16 @@
+// package.json
+{
+  "name": "offroad-game-server-v2",
+  "version": "1.0.0",
+  "description": "Multiplayer server for 3D offroad game",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.14.2"
+  },
+  "engines": {
+    "node": "18.x"
+  }
+}
